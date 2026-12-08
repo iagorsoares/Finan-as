@@ -1,0 +1,76 @@
+rules_version = '2';
+
+// Regras de acesso do app Finanças.
+// >>> Troque os dois e-mails abaixo pelos e-mails Google de vocês, em minúsculas.
+//     Têm que ser os mesmos da lista "membros" no index.html.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function membro() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in [
+          'SEU-EMAIL@gmail.com',
+          'EMAIL-DA-DEBORA@gmail.com'
+        ];
+    }
+
+    function meuUid() { return request.auth.uid; }
+
+    function podeVer(c) {
+      return c.dono == meuUid() || c.dono == 'casal' || c.visivel == true;
+    }
+
+    function podeEditar(c) {
+      return c.dono == meuUid() || c.dono == 'casal';
+    }
+
+    function cofrinho(id) {
+      return get(/databases/$(database)/documents/cofrinhos/$(id)).data;
+    }
+
+    // Nome, e-mail e foto de cada pessoa (aparece no Perfil).
+    match /usuarios/{uid} {
+      allow read: if membro();
+      allow write: if membro() && uid == meuUid();
+    }
+
+    // Contas, entradas e compras do casal: os dois veem e editam tudo.
+    match /lancamentos/{id} {
+      allow read, delete: if membro();
+      allow create, update: if membro()
+        && request.resource.data.tipo in ['entrada', 'saida']
+        && request.resource.data.valor is int && request.resource.data.valor > 0;
+    }
+
+    // Cartões do casal.
+    match /cartoes/{id} {
+      allow read, write: if membro();
+    }
+
+    // Configuração do casal (saldo em conta).
+    match /config/{id} {
+      allow read, write: if membro();
+    }
+
+    match /cofrinhos/{id} {
+      allow read: if membro() && podeVer(resource.data);
+      allow create: if membro()
+        && (request.resource.data.dono == meuUid() || request.resource.data.dono == 'casal')
+        && request.resource.data.meta is int && request.resource.data.meta > 0;
+      allow update: if membro() && podeEditar(resource.data)
+        && request.resource.data.dono == resource.data.dono;
+      allow delete: if membro() && podeEditar(resource.data);
+
+      match /depositos/{dep} {
+        allow read: if membro() && podeVer(cofrinho(id));
+        allow create: if membro() && podeEditar(cofrinho(id))
+          && request.resource.data.uid == meuUid()
+          && request.resource.data.valor is int && request.resource.data.valor > 0;
+        allow delete: if membro() && podeEditar(cofrinho(id));
+        allow update: if false;
+      }
+    }
+  }
+}
